@@ -146,6 +146,26 @@ void AFSGameMode::BeginPlay()
 		bShrineOpen = CanOpenShrine();
 	}
 
+	// ---- 调试：配乐
+	// -fsnomusic    关掉配乐（A/B 对比、只想听音效的录音）
+	// -fsmusicdump  没有声卡也能验：离线渲染七段到 Saved/FSAudioMusic.wav 并逐段断言
+	if (FParse::Param(FCommandLine::Get(), TEXT("fsnomusic")))
+	{
+		FSAudio::SetMusicEnabled(this, false);
+		UE_LOG(LogTemp, Log, TEXT("[FSMUSIC] disabled by -fsnomusic"));
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("fsmusicdump")))
+	{
+		TArray<FString> Lines;
+		const FString WavPath = FPaths::ProjectSavedDir() / TEXT("FSAudioMusic.wav");
+		const bool bOk = FSAudio::RenderMusicPreview(WavPath, Lines);
+		for (const FString& Line : Lines)
+		{
+			UE_LOG(LogTemp, Log, TEXT("%s"), *Line);
+		}
+		UE_LOG(LogTemp, Log, TEXT("[FSMUSIC] dump %s"), bOk ? TEXT("PASS") : TEXT("FAIL"));
+	}
+
 	// 引擎默认 BloomQuality=4、强度 0.675，自发光物件再亮一点就会被糊成"奶白色光团"。
 	// 这里放一个全局后处理只压泛光，不改曝光，保留发光颜色又不至于糊成一片。
 	if (UWorld* W = GetWorld())
@@ -3361,6 +3381,39 @@ void AFSGameMode::Tick(float DeltaSeconds)
 			// 清完一波给一次三选一赐福，选卡期间波次推进被挂起
 			OpenBlessing();
 		}
+	}
+
+	// 配乐：同一段和弦循环换性格。战斗段的速度与层数跟着波次走，
+	// BOSS 波（每 5 波）切高压段，暂停时退回标题的克制版——否则菜单里心脏还在敲。
+	{
+		EFSMusic Mus = EFSMusic::Title;
+		float MusInt = 0.10f;
+		if (Phase == EFSPhase::Playing)
+		{
+			const bool bBossWave = (Wave % 5 == 0);
+			Mus = bBossWave ? EFSMusic::Boss : EFSMusic::Combat;
+			MusInt = FMath::Clamp(0.18f + 0.82f * (float)(Wave - 1) / 29.f, 0.f, 1.f);
+			if (bBossWave)
+			{
+				MusInt = FMath::Clamp(MusInt + 0.20f, 0.f, 1.f);
+			}
+			if (bPaused || bChoosing || bShrineOpen)
+			{
+				Mus = EFSMusic::Title;
+				MusInt = 0.22f;
+			}
+		}
+		else if (Phase == EFSPhase::GameOver)
+		{
+			Mus = EFSMusic::Death;
+			MusInt = 0.5f;
+		}
+		else if (Phase == EFSPhase::Victory)
+		{
+			Mus = EFSMusic::Victory;
+			MusInt = 0.5f;
+		}
+		FSAudio::SetMusic(this, Mus, MusInt);
 	}
 
 	// 环境底噪跟着波次变紧张
