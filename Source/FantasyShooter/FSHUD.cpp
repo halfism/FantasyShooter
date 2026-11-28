@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
+#include "Misc/CommandLine.h"
 
 void AFSHUD::DrawHUD()
 {
@@ -260,6 +261,125 @@ void AFSHUD::DrawSurgeArc(float CX, float CY, float Pct, float U)
 	}
 }
 
+void AFSHUD::DrawDamageNumbers(AFSGameMode* GM, float U)
+{
+	if (!GM || !PlayerOwner || !Font)
+	{
+		return;
+	}
+
+	// 投影返回的是视口像素，而 Canvas 的坐标系是 Canvas->SizeX/Y。
+	// 全屏时两者相等，但 DPI / 无边框窗口下不保证——差一点点数字就会整体偏移，
+	// 所以按比例换算一次，而不是假设它们一样。
+	int32 VPX = 0, VPY = 0;
+	PlayerOwner->GetViewportSize(VPX, VPY);
+	const float KX = (VPX > 0) ? SW / (float)VPX : 1.f;
+	const float KY = (VPY > 0) ? SH / (float)VPY : 1.f;
+
+	for (const AFSGameMode::FFSDmgNum& N : GM->GetDamageNumbers())
+	{
+		// 主动技一次打一片，出场的错峰还没轮到它
+		if (N.Age < 0.f)
+		{
+			continue;
+		}
+
+		FVector2D S;
+		if (!PlayerOwner->ProjectWorldLocationToScreen(N.Loc, S, false))
+		{
+			continue;
+		}
+		S.X *= KX;
+		S.Y *= KY;
+
+		// 屏幕外的不画（投影对相机背后的点也会给数值，不挡会有一批数字糊在边上）
+		if (S.X < -80.f || S.X > SW + 80.f || S.Y < -80.f || S.Y > SH + 80.f)
+		{
+			continue;
+		}
+
+		const float T = FMath::Clamp(N.Age / FMath::Max(N.Life, 0.01f), 0.f, 1.f);
+
+		// 四档语气靠"颜色 + 字号 + 不透明度"三件事一起区分：
+		// 只换颜色的话，混战里白字和淡青字根本分不出来
+		FLinearColor Col(1.00f, 0.98f, 0.92f);
+		float Scale = 1.70f;
+		float BaseA = 1.f;
+		switch (N.Style)
+		{
+		case EFSDmgStyle::Crit:
+			Col = FLinearColor(1.00f, 0.82f, 0.28f);
+			Scale = 2.60f;
+			break;
+		case EFSDmgStyle::Blocked:
+			Col = FLinearColor(0.64f, 0.72f, 0.84f);
+			Scale = 1.35f;
+			BaseA = 0.88f;
+			break;
+		case EFSDmgStyle::Art:
+			Col = FLinearColor(0.70f, 0.92f, 1.00f);
+			Scale = 1.50f;
+			BaseA = 0.85f;
+			break;
+		default:
+			break;
+		}
+
+		// 上浮：先快后慢。匀速上升像电梯，尾段收住才像"飘"
+		const float Rise = 52.f * U * (1.f - FMath::Pow(1.f - T, 2.0f));
+		const float X = (float)S.X + N.Sway * U * (0.35f + T);
+		const float Y = (float)S.Y - Rise;
+
+		// 出场瞬间放大再收回：没有这一下，新数字和旧数字分不清谁刚打出来
+		const float PopDur = 0.11f;
+		const float Pop = (N.Age < PopDur)
+			? 1.f + (N.Style == EFSDmgStyle::Crit ? 0.55f : 0.30f) * (1.f - N.Age / PopDur)
+			: 1.f;
+
+		// 末 30% 淡出。淡得太早会让人以为数字没画完
+		float A = BaseA;
+		if (T > 0.70f)
+		{
+			A *= 1.f - (T - 0.70f) / 0.30f;
+		}
+
+		// 取整显示：屏幕上读小数没有意义，血条也不是按小数走的
+		const FString Str = FString::FromInt(FMath::RoundToInt(N.Value));
+		const float FS = Scale * U * Pop;
+
+		// 这个字体笔画只有半像素宽：单层彩色压在深色地面上只到四成覆盖，
+		// 出来是一团灰影（实测 1.0 金采到 (101,80,37)，比旁边的木头道具还暗）。
+		// 两件事一起解决——四向黑描边撑开边界，同色 ±0.7px 叠四次把笔画压成半粗体。
+		float TW = 0.f, TH = 0.f;
+		GetTextSize(Str, TW, TH, Font, FS);
+		const float DX = X - TW * 0.5f;
+		const float O = FMath::Max(2.0f, 1.5f * U);
+		const FLinearColor EdgeCol(0.f, 0.f, 0.f, 0.90f * A);
+		DrawText(Str, EdgeCol, DX - O, Y, Font, FS, false);
+		DrawText(Str, EdgeCol, DX + O, Y, Font, FS, false);
+		DrawText(Str, EdgeCol, DX, Y - O, Font, FS, false);
+		DrawText(Str, EdgeCol, DX, Y + O, Font, FS, false);
+		const FLinearColor Core(Col.R, Col.G, Col.B, A * 0.80f);
+		DrawText(Str, Core, DX, Y, Font, FS, false);
+		DrawText(Str, Core, DX + 0.7f, Y, Font, FS, false);
+		DrawText(Str, Core, DX, Y + 0.7f, Font, FS, false);
+		DrawText(Str, Core, DX + 0.7f, Y + 0.7f, Font, FS, false);
+
+		// 诊断（-fsdmglog）：核对投影落点用的是不是和 Canvas 同一套坐标
+		if (FParse::Param(FCommandLine::Get(), TEXT("fsdmglog")))
+		{
+			static int32 DbgTick = 0;
+			if ((++DbgTick % 240) == 1)
+			{
+				UE_LOG(LogTemp, Log,
+					TEXT("[FSDMG] loc=(%.0f,%.0f,%.0f) val=%.0f style=%d age=%.2f/%.2f screen=(%.0f,%.0f) draw=(%.1f,%.1f) scale=%.2f a=%.2f alive=%d"),
+					N.Loc.X, N.Loc.Y, N.Loc.Z, N.Value, (int32)N.Style, N.Age, N.Life, S.X, S.Y, X, Y,
+					Scale * U * Pop, A, GM->GetDamageNumbers().Num());
+			}
+		}
+	}
+}
+
 void AFSHUD::DrawPlaying(AFSGameMode* GM, AFSPlayerChar* P, float U)
 {
 	const float M = 28.f * U;
@@ -286,6 +406,11 @@ void AFSHUD::DrawPlaying(AFSGameMode* GM, AFSPlayerChar* P, float U)
 		DrawRect(Lip, Th, Th, Lp, SH - Th * 2.f);
 		DrawRect(Lip, SW - Th - Lp, Th, Lp, SH - Th * 2.f);
 	}
+
+	// ---------------- 伤害飘字
+	// 画在这里而不是最上层：它们属于战场那一层，必须被左上数据条、底部血条、
+	// 雷达压在下面——否则一个 118 的暴击数字会正好盖住"剩余 3"。
+	DrawDamageNumbers(GM, U);
 
 	// ---------------- 左上：波次 / 击杀 / 金币
 	Txt(FSUtil::L(TEXT("波次"), TEXT("WAVE")), M, M, 0.85f * U, FSPal::Dim);

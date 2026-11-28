@@ -1516,6 +1516,38 @@ float AFSEnemy::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent,
 	FlashTimer = 0.085f;
 	SinceHurt = 0.f;
 
+	// 伤害飘字：数值取"减伤 / 护甲 / 易伤全部算完之后真正扣掉的那一份"。
+	// 这是这个功能唯一的立场——它必须和血量条掉的那一格是同一个数，
+	// 否则玩家会开始怀疑哪一边在骗他。
+	if (AFSGameMode* DmgGM = AFSGameMode::Get(this))
+	{
+		// 是不是自己的招式：主动技充能那边用 PlayerDamageSource 会在招式期间返回空，
+		// 这里要的恰好是相反的信息，所以自己解一层
+		bool bArtHit = false;
+		bool bCritShot = false;
+		{
+			AActor* SrcActor = DamageCauser;
+			if (AFSProjectile* Proj = Cast<AFSProjectile>(DamageCauser))
+			{
+				bCritShot = Proj->IsCrit();
+				SrcActor = Proj->GetShooter();
+			}
+			if (AFSPlayerChar* Src = Cast<AFSPlayerChar>(SrcActor))
+			{
+				bArtHit = Src->IsArtDamageLocked();
+			}
+		}
+
+		EFSDmgStyle Style = EFSDmgStyle::Normal;
+		if (bFrontHit && !bArmorBroken)      { Style = EFSDmgStyle::Blocked; }
+		else if (bArtHit)                    { Style = EFSDmgStyle::Art; }
+		else if (bCritShot)                  { Style = EFSDmgStyle::Crit; }
+
+		// 抬到胸口高度：贴地画会被自己的脚、脚下的精英环和水洼挡住
+		DmgGM->AddDamageNumber(GetActorLocation() + FVector(0.f, 0.f, Radius * 0.95f),
+			DamageAmount, Style);
+	}
+
 	// 主动技充能：取"减伤 / 护甲 / 易伤都算完"的最终伤害。
 	// 于是"打穿甲的那一刻充能明显加速"是自然结果，不需要再单独写一条奖励规则。
 	if (AFSPlayerChar* Src = PlayerDamageSource(DamageCauser))

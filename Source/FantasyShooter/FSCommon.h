@@ -159,6 +159,26 @@ enum class EFSAbility : uint8
 	Count
 };
 
+/**
+ * 伤害飘字的四种语气。
+ *
+ * 分档不按"伤害来自哪把枪"，而按"玩家该不该因此改变动作"：
+ *  - Normal  普通命中，白字，确认"打到了"
+ *  - Crit    暴击，金字加大，确认"这一下赚了"
+ *  - Blocked 被甲挡下，冷灰小字，确认"该绕后了"——没有这一档，
+ *            铁卫正面只吃三成这件事永远只能靠说明书讲
+ *  - Art     主动技，淡青小字，确认"火环/爆发确实在扣血"
+ */
+UENUM()
+enum class EFSDmgStyle : uint8
+{
+	Normal,
+	Crit,
+	Blocked,
+	Art,
+	Count
+};
+
 struct FFSWeaponDef
 {
 	const TCHAR* NameCN = TEXT("");

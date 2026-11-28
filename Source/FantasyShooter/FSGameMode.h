@@ -116,6 +116,32 @@ public:
 	/** 色脉冲衰减速度（每秒）：开招 2.6（约 0.4 秒），觉醒放慢到 1.6 让仪式感长一点 */
 	float ArtFlashRate = 2.6f;
 
+	// ---- 伤害飘字
+	/**
+	 * 一条飘字。只存"世界坐标 + 数值 + 语气"这三件事：
+	 * 屏幕位置每帧由 HUD 现投影，上浮与淡出也在 HUD 里算。
+	 * 之所以不缓存屏幕坐标——相机每帧都在动（跟随、震屏、开招拉臂），
+	 * 缓存一帧就会和敌人错位。
+	 */
+	struct FFSDmgNum
+	{
+		FVector Loc = FVector::ZeroVector;
+		float Value = 0.f;
+		/** 从出生开始累计的时间。负数 = 还没到出场时间（主动技一次打一片，要错开） */
+		float Age = 0.f;
+		float Life = 0.92f;
+		/** 水平漂移（单位 U，屏幕像素）：同位置连续命中时不叠成一坨 */
+		float Sway = 0.f;
+		EFSDmgStyle Style = EFSDmgStyle::Normal;
+	};
+
+	/** 池子上限。再多也不会看不清，只会算得慢、糊成一片 */
+	static constexpr int32 DmgNumCap = 56;
+
+	/** 记一条飘字。Value < 0.5 直接丢掉——五位数的伤害里夹一串 0 没有意义 */
+	void AddDamageNumber(const FVector& Loc, float Value, EFSDmgStyle Style);
+	const TArray<FFSDmgNum>& GetDamageNumbers() const { return DmgNums; }
+
 	// ---- 波次
 	TArray<EFSEnemyKind> SpawnQueue;
 	/** 与 SpawnQueue 同长：每一项该刷成什么词缀（None = 普通） */
@@ -299,6 +325,10 @@ protected:
 	bool bPendingAutoStart = false;
 	/** 本局的战绩是否已经写进存档。防止"通关结算 + 阵亡结算"把同一局的击杀算两遍 */
 	bool bMetaCounted = false;
+
+	/** 伤害飘字池。越靠前越老，满了就从头淘汰——最老的那条本来也快看不见了 */
+	TArray<FFSDmgNum> DmgNums;
+	void TickDamageNumbers(float DeltaSeconds);
 
 	// 顿帧状态：用真实时钟计时，不受 SetGlobalTimeDilation 影响，所以慢放本身
 	// 不会把"何时恢复"这件事也一起拖慢。

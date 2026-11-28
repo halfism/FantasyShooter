@@ -26,7 +26,7 @@ AFSProjectile::AFSProjectile()
 void AFSProjectile::Launch(
 	const FVector& Start, const FVector& InDir, float InSpeed, float InDamage, int32 InPierce,
 	bool bInEnemyOwned, const FLinearColor& InColor, float InScale, bool bInExplosive,
-	float InExpRadius, float InExpDamage, AActor* InShooter)
+	float InExpRadius, float InExpDamage, AActor* InShooter, bool bInCrit)
 {
 	// 临时诊断：-fsnobullet 完全不生成子弹
 	if (FParse::Param(FCommandLine::Get(), TEXT("fsnobullet")))
@@ -39,6 +39,7 @@ void AFSProjectile::Launch(
 	Damage = InDamage;
 	Pierce = InPierce;
 	bEnemyOwned = bInEnemyOwned;
+	bCrit = bInCrit;
 	bExplosive = bInExplosive;
 	ExpRadius = InExpRadius;
 	ExpDamage = InExpDamage;

@@ -542,10 +542,80 @@ void AFSGameMode::RestartAll()
 	HitStopEndReal = 0.0;
 	bPaused = false;
 	EnemyTimeScale = 1.f;
+	DmgNums.Reset();
 
 	SaveMeta();
 	GFS_AutoStartNextRun = true;
 	UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/Arena"));
+}
+
+// ------------------------------------------------------------------ 伤害飘字
+
+void AFSGameMode::AddDamageNumber(const FVector& Loc, float Value, EFSDmgStyle Style)
+{
+	// 小数伤害（焚场 26、爆发 22）不需要保留小数：屏幕上只读整数
+	if (Value < 0.5f)
+	{
+		return;
+	}
+
+	// 同一瞬间落在同一点的多次伤害合成一条。霰弹一枪七颗弹丸、
+	// 穿透弹连穿同一只，都会在同一个坐标上炸出七个数字——叠起来只会读成一坨，
+	// 而"这一枪总共打掉多少"才是玩家真正关心的数。
+	for (FFSDmgNum& E : DmgNums)
+	{
+		if (E.Style == Style && E.Age < 0.10f && FVector::DistSquared(E.Loc, Loc) < 60.f * 60.f)
+		{
+			E.Value += Value;
+			E.Age = 0.f;
+			return;
+		}
+	}
+
+	if (DmgNums.Num() >= DmgNumCap)
+	{
+		// 淘汰最老的而不是丢掉新的：正在挨打的这一刻总比半秒前重要
+		DmgNums.RemoveAt(0, 1);
+	}
+
+	FFSDmgNum N;
+	N.Loc = Loc;
+	N.Value = Value;
+	N.Style = Style;
+
+	// 寿命按"读它的价值"给：挡格最常见、信息量最低，让位给真伤害；
+	// 暴击最想让玩家看见，多留 0.2 秒
+	switch (Style)
+	{
+	case EFSDmgStyle::Blocked: N.Life = 0.70f; break;
+	case EFSDmgStyle::Art:     N.Life = 0.62f; break;
+	case EFSDmgStyle::Crit:    N.Life = 1.10f; break;
+	default:                   N.Life = 0.92f; break;
+	}
+
+	// 焚场每 0.4 秒打一圈，一圈十几只同时弹数字会像撒了一把米。
+	// 给每条 0~0.2 秒的出场延迟，读起来是一圈向外扩的涟漪，而不是一堵数字墙。
+	N.Age = (Style == EFSDmgStyle::Art) ? -FMath::FRandRange(0.f, 0.20f) : 0.f;
+
+	// 水平漂移用随机值而不是固定方向：同一只敌人被连打时，数字不会叠成一条竖线
+	N.Sway = FMath::FRandRange(-16.f, 16.f);
+
+	DmgNums.Add(N);
+}
+
+void AFSGameMode::TickDamageNumbers(float DeltaSeconds)
+{
+	// 顺序必须保留（0 号最老），所以用 RemoveAt 而不是 RemoveAtSwap：
+	// 淘汰策略依赖"从头部丢弃最老的一条"
+	for (int32 i = DmgNums.Num() - 1; i >= 0; --i)
+	{
+		FFSDmgNum& N = DmgNums[i];
+		N.Age += DeltaSeconds;
+		if (N.Age >= N.Life)
+		{
+			DmgNums.RemoveAt(i, 1);
+		}
+	}
 }
 
 // ------------------------------------------------------------------ 暂停菜单
@@ -1964,6 +2034,9 @@ void AFSGameMode::Tick(float DeltaSeconds)
 	ShrineHit = FMath::Max(0.f, ShrineHit - DeltaSeconds * 2.2f);
 	ShrineDeny = FMath::Max(0.f, ShrineDeny - DeltaSeconds * 3.0f);
 
+	// 伤害飘字：一直推进（暂停时也会自然老去，但它们本来就只是屏幕噪声）
+	TickDamageNumbers(DeltaSeconds);
+
 	// 神龛加成的兜底：玩家生成晚于 StartGame 时，在这里补灌一次
 	if (Phase == EFSPhase::Playing && !bShrineAppliedThisRun && GetPlayerChar())
 	{
@@ -2029,6 +2102,39 @@ void AFSGameMode::Tick(float DeltaSeconds)
 					*(FPaths::ProjectSavedDir() / TEXT("")), CapIdx);
 				FScreenshotRequest::RequestScreenshot(Name, false, false);
 				++CapIdx;
+			}
+		}
+	}
+
+	// ---- 伤害飘字演示（-fsdmgnum）：四种语气按固定位置循环刷，用来核对配色与字号
+	{
+		static bool bDNInit = false;
+		static bool bDN = false;
+		static float DNNext = 0.f;
+		if (!bDNInit)
+		{
+			bDNInit = true;
+			bDN = FParse::Param(FCommandLine::Get(), TEXT("fsdmgnum"));
+		}
+		if (bDN && Phase == EFSPhase::Playing)
+		{
+			DNNext -= DeltaSeconds;
+			if (DNNext <= 0.f && GetPlayerChar())
+			{
+				// 四种语气的寿命不同（挡格最短、暴击最长），间隔太大就会有一半时间
+				// 屏幕上只剩一条。演示要的是"同框"，所以按最短的那条来定节奏
+				DNNext = 0.70f;
+				AFSPlayerChar* DP = GetPlayerChar();
+				const FVector Base = DP->GetActorLocation() + FVector(0.f, 0.f, 60.f);
+				const FVector Fwd = DP->GetActorRotation().Vector();
+				const FVector Right = FVector::CrossProduct(FVector::UpVector, Fwd).GetSafeNormal();
+				// 四点扇形排开：普通 / 暴击 / 被甲挡 / 主动技，一次同框
+				AddDamageNumber(Base + Fwd * 260.f + Right * 230.f, 37.f, EFSDmgStyle::Normal);
+				AddDamageNumber(Base + Fwd * 380.f - Right * 40.f, 118.f, EFSDmgStyle::Crit);
+				AddDamageNumber(Base + Fwd * 250.f - Right * 310.f, 12.f, EFSDmgStyle::Blocked);
+				AddDamageNumber(Base + Fwd * 440.f + Right * 250.f, 26.f, EFSDmgStyle::Art);
+				UE_LOG(LogTemp, Log, TEXT("[FSDMGDEMO] spawn alive=%d player=(%.0f,%.0f)"),
+					DmgNums.Num(), DP->GetActorLocation().X, DP->GetActorLocation().Y);
 			}
 		}
 	}
@@ -2761,7 +2867,6 @@ void AFSGameMode::Tick(float DeltaSeconds)
 			else if (PBStage == 18 && El > 1.4)
 			{
 				PBStage = 19;
-				bPBDone = true;
 				// 落地表达必须自己退场：特效没收干净会在下一局开局时留一圈残迹
 				int32 LiveSig = 0;
 				for (TActorIterator<AFSPathFx> It(GetWorld()); It; ++It)
@@ -2770,6 +2875,53 @@ void AFSGameMode::Tick(float DeltaSeconds)
 				}
 				UE_LOG(LogTemp, Log, TEXT("[FSPROBE] awaken settled: punch=%.2f camPull=%.0f peak=%.0f liveSig=%d (expect 0 / 0 / ~-196 / 0)"),
 					PP->GetCastPunch(), PP->GetCamPull(), PP->GetCamPullPeak(), LiveSig);
+			}
+			// 伤害飘字：真的走一遍 TakeDamage，核对"显示的数字 = 血条实际掉的那一格"
+			else if (PBStage == 19 && El > 0.35 && PP)
+			{
+				PBStage = 20;
+				PBTick = FPlatformTime::Seconds();
+				AFSEnemy* T = SpawnEnemyAt(EFSEnemyKind::Grunt,
+					PP->GetActorLocation() + PP->GetActorRotation().Vector() * 320.f);
+				if (!T)
+				{
+					UE_LOG(LogTemp, Log, TEXT("[FSPROBE] dmgnum FAIL: target not spawned"));
+				}
+				else
+				{
+					// DamageCauser 传空：跳过朝向判定，拿一份不受护甲影响的干净对照
+					const int32 Before = DmgNums.Num();
+					const float Hp0 = T->GetHealth();
+					const float Applied = T->TakeDamage(37.f, FDamageEvent(), nullptr, nullptr);
+					const float Shown = (DmgNums.Num() > Before) ? DmgNums.Last().Value : -1.f;
+					UE_LOG(LogTemp, Log,
+						TEXT("[FSPROBE] dmgnum: count %d=>%d shown=%.0f applied=%.0f hp %.0f=>%.0f (expect +1 / 37 / 37 / drops 37)"),
+						Before, DmgNums.Num(), Shown, Applied, Hp0, T->GetHealth());
+				}
+			}
+			// 池子上限与零伤害拒收：前者挡住混战里无限堆积，后者不让一串 0 占位
+			else if (PBStage == 20 && El > 0.30)
+			{
+				PBStage = 21;
+				bPBDone = true;
+
+				// 合并：同一坐标、同一帧的两次伤害必须并成一条（霰弹一枪七颗弹丸）
+				const int32 M0 = DmgNums.Num();
+				AddDamageNumber(FVector(9999.f, 0.f, 0.f), 11.f, EFSDmgStyle::Normal);
+				AddDamageNumber(FVector(9999.f, 0.f, 0.f), 11.f, EFSDmgStyle::Normal);
+				UE_LOG(LogTemp, Log, TEXT("[FSPROBE] dmgnum merge: %d=>%d value=%.0f (expect +1 / 22)"),
+					M0, DmgNums.Num(), (DmgNums.Num() > M0) ? DmgNums.Last().Value : -1.f);
+
+				const int32 Before = DmgNums.Num();
+				for (int32 i = 0; i < 200; ++i)
+				{
+					// 位置必须岔开：同点同帧的伤害会被"合并"规则吃掉，测不到上限
+					AddDamageNumber(FVector((float)i * 200.f, 0.f, 0.f), 10.f, EFSDmgStyle::Normal);
+				}
+				const int32 Capped = DmgNums.Num();
+				AddDamageNumber(FVector::ZeroVector, 0.2f, EFSDmgStyle::Normal);
+				UE_LOG(LogTemp, Log, TEXT("[FSPROBE] dmgnum cap: %d=>%d (cap %d) zeroRejected=%d"),
+					Before, Capped, DmgNumCap, (DmgNums.Num() == Capped) ? 1 : 0);
 			}
 		}
 	}

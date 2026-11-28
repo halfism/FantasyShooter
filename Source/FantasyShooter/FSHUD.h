@@ -49,6 +49,11 @@ protected:
 	void DrawAbilityBar(AFSPlayerChar* P, float U);
 	/** 右下角战场雷达：以玩家为中心，显示敌人与掉落 */
 	void DrawRadar(AFSGameMode* GM, AFSPlayerChar* P, float U);
+	/**
+	 * 伤害飘字：世界坐标每帧现投影，不缓存屏幕位置（相机一直在动）。
+	 * 必须画在 HUD 数据条之前——它们属于"战场那一层"，不该盖住血条与波次。
+	 */
+	void DrawDamageNumbers(AFSGameMode* GM, float U);
 	/** 贴身的、还在屏幕外的敌人 → 屏幕边缘红色箭头 */
 	void DrawThreatArrows(AFSGameMode* GM, AFSPlayerChar* P, float U);
 	void DrawRing(float CX, float CY, float R, const FLinearColor& Color, float Thickness);

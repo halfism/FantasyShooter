@@ -1163,7 +1163,7 @@ void AFSPlayerChar::FireOnce()
 		if (AFSProjectile* Proj = GetWorld()->SpawnActor<AFSProjectile>(AFSProjectile::StaticClass(), Muzzle, FRotator::ZeroRotator))
 		{
 			Proj->Launch(Muzzle, Dir, W.Speed, ShotDmg, TotalPierce, false, ShotColor,
-				W.ProjScale * CritScale * SurgeScale, W.bExplosive, W.ExplodeRadius, W.ExplodeDamage, this);
+				W.ProjScale * CritScale * SurgeScale, W.bExplosive, W.ExplodeRadius, W.ExplodeDamage, this, bCrit);
 		}
 	}
 
