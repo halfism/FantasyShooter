@@ -58,6 +58,19 @@ namespace FSUtil
 		const FVector& BaseLoc, float TargetHeight, float YawDeg = 0.f,
 		const FLinearColor& Tint = FLinearColor::White);
 
+	/**
+	 * Blender 建模的角色件（/Game/Art/Models/<Name>）。
+	 * 约定：枢轴在脚底中心、总高 100uu、+X 朝前 —— 传的是落地位置，按 TargetHeight 等比缩放。
+	 * 每个角色拆成 body / trim / dark / glow 四件，靠各自的 MID 上色（同一个网格可以换任何颜色）。
+	 */
+	UStaticMesh* CharModel(const TCHAR* Name);
+
+	UStaticMeshComponent* AddModel(
+		AActor* Owner, USceneComponent* Parent, const TCHAR* Name,
+		const FVector& BaseLoc, float TargetHeight, const FLinearColor& Color,
+		bool bGlow = false, float GlowIntensity = 4.f,
+		const FRotator& RelRot = FRotator::ZeroRotator);
+
 	UMaterialInterface* MatBase();
 	UMaterialInterface* MatGlow();
 

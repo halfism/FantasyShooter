@@ -89,6 +89,8 @@ public:
 
 protected:
 	void BuildVisual();
+	/** 旧的基础体拼装版（-fsprimbodies 或模型缺失时回退，也用来做 A/B 截图） */
+	void BuildVisualPrimitive();
 	void Die();
 	/** 阶段切换：卡血、无敌硬直、震屏、召唤阶段兵 */
 	void EnterBossPhase(int32 NewPhase);

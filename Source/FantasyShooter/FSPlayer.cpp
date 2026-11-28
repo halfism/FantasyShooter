@@ -180,39 +180,28 @@ void AFSPlayerChar::BuildBody()
 		}
 	}
 
-	// 腿
-	Add(TEXT("Cylinder"), FVector(0.f, -21.f, G + 36.f), FVector(0.23f, 0.23f, 0.72f), FSPal::ClothDark);
-	Add(TEXT("Cylinder"), FVector(0.f, 21.f, G + 36.f), FVector(0.23f, 0.23f, 0.72f), FSPal::ClothDark);
-	Add(TEXT("Cube"), FVector(6.f, -21.f, G + 7.f), FVector(0.30f, 0.23f, 0.13f), FLinearColor(0.12f, 0.13f, 0.16f));
-	Add(TEXT("Cube"), FVector(6.f, 21.f, G + 7.f), FVector(0.30f, 0.23f, 0.13f), FLinearColor(0.12f, 0.13f, 0.16f));
-
-	// 躯干
-	Add(TEXT("Cylinder"), FVector(0.f, 0.f, -26.f), FVector(0.66f, 0.58f, 0.68f), FLinearColor(0.22f, 0.68f, 0.98f));
-	Add(TEXT("Cube"), FVector(0.f, 0.f, -22.f), FVector(0.66f, 0.58f, 0.07f), FSPal::Gold, true, 1.2f);
-	Add(TEXT("Cube"), FVector(0.f, 0.f, 20.f), FVector(0.60f, 0.52f, 0.34f), FLinearColor(0.30f, 0.80f, 1.00f));
-
-	// 肩
-	Add(TEXT("Cube"), FVector(0.f, -36.f, 34.f), FVector(0.34f, 0.30f, 0.22f), FLinearColor(0.16f, 0.62f, 0.92f), true, 1.4f);
-	Add(TEXT("Cube"), FVector(0.f, 36.f, 34.f), FVector(0.34f, 0.30f, 0.22f), FLinearColor(0.16f, 0.62f, 0.92f), true, 1.4f);
-
-	// 手臂
-	Add(TEXT("Cylinder"), FVector(14.f, -40.f, 8.f), FVector(0.14f, 0.14f, 0.44f), FSPal::Skin, false, 0.f, FRotator(0.f, 0.f, 22.f));
-	Add(TEXT("Cylinder"), FVector(16.f, 40.f, 10.f), FVector(0.14f, 0.14f, 0.44f), FSPal::Skin, false, 0.f, FRotator(0.f, 0.f, 18.f));
-
-	// 头
-	Add(TEXT("Sphere"), FVector(0.f, 0.f, 62.f), FVector(0.50f, 0.50f, 0.52f), FSPal::Skin);
-	Add(TEXT("Cone"), FVector(-4.f, 0.f, 92.f), FVector(0.52f, 0.52f, 0.34f), FLinearColor(0.14f, 0.46f, 0.72f));
-	Add(TEXT("Cone"), FVector(-4.f, 0.f, 112.f), FVector(0.20f, 0.20f, 0.22f), FLinearColor(0.70f, 0.96f, 1.00f), true, 2.4f);
-	Add(TEXT("Cube"), FVector(23.f, -10.f, 66.f), FVector(0.06f, 0.09f, 0.05f), FLinearColor(0.65f, 0.95f, 1.f), true, 2.2f);
-	Add(TEXT("Cube"), FVector(23.f, 10.f, 66.f), FVector(0.06f, 0.09f, 0.05f), FLinearColor(0.65f, 0.95f, 1.f), true, 2.2f);
-
-	// 披风
-	Add(TEXT("Cube"), FVector(-33.f, 0.f, 0.f), FVector(0.07f, 0.40f, 0.64f), FLinearColor(0.08f, 0.30f, 0.62f));
-
-	// 枪
-	GunMesh = Add(TEXT("Cube"), FVector(30.f, 30.f, 16.f), FVector(0.62f, 0.15f, 0.15f), FLinearColor(0.20f, 0.22f, 0.28f));
-	Add(TEXT("Cube"), FVector(62.f, 30.f, 16.f), FVector(0.22f, 0.09f, 0.09f), FSPal::Gold, true, 1.3f);
-	Add(TEXT("Cube"), FVector(22.f, 30.f, 22.f), FVector(0.16f, 0.11f, 0.10f), FLinearColor(0.14f, 0.15f, 0.19f));
+	// ---- 角色本体：Blender 建模的四层件（脚底为原点、总高 210uu、+X 朝前）
+	// 四件共用一个原点，所以换模型只需要换名字；颜色仍然逐件走 MID，
+	// 受伤闪白/无敌闪烁那套 SetShapeColor 一行都不用改。
+	const float BodyH = 210.f;
+	auto AddModelPart = [this, G, BodyH](const TCHAR* Name, const FLinearColor& Color,
+		bool bGlow = false, float Glow = 4.f)
+	{
+		if (UStaticMeshComponent* C = FSUtil::AddModel(this, GetCapsuleComponent(), Name,
+			FVector(0.f, 0.f, G), BodyH, Color, bGlow, Glow))
+		{
+			FFSBodyPart P;
+			P.Comp = C;
+			P.Color = Color;
+			P.bGlow = bGlow;
+			P.Glow = Glow;
+			Parts.Add(P);
+		}
+	};
+	AddModelPart(TEXT("knight_body"), FLinearColor(0.22f, 0.68f, 0.98f));
+	AddModelPart(TEXT("knight_trim"), FSPal::Gold);
+	AddModelPart(TEXT("knight_dark"), FLinearColor(0.09f, 0.24f, 0.48f));
+	AddModelPart(TEXT("knight_glow"), FLinearColor(0.66f, 0.95f, 1.00f), true, 1.6f);
 
 	// 主动技的地面光环：平时全隐藏，施放时才亮出来
 	BuildAbilityFx();
@@ -220,7 +209,8 @@ void AFSPlayerChar::BuildBody()
 
 FVector AFSPlayerChar::MuzzleLocation() const
 {
-	return GetActorTransform().TransformPosition(FVector(78.f, 30.f, -22.f));
+	// 与 knight 模型里枪口的位置对齐：局部 (42,13,48) / 100 * 210 - (0,0,92)
+	return GetActorTransform().TransformPosition(FVector(88.f, 27.f, 9.f));
 }
 
 void AFSPlayerChar::SetMoveInput(const FVector2D& In)

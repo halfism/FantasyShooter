@@ -307,6 +307,86 @@ namespace FSUtil
 		return Comp;
 	}
 
+	UStaticMesh* CharModel(const TCHAR* Name)
+	{
+		static TMap<FString, UStaticMesh*> Cache;
+		const FString Key(Name);
+		if (UStaticMesh** Found = Cache.Find(Key))
+		{
+			return *Found;
+		}
+
+		// ArtSource/Models/*.obj（Tools/blender/gen_characters.py）→ /Game/Art/Models。
+		// 与基础体/道具的关键差别：枢轴在**脚底中心**、总高 100uu、+X 朝前，
+		// 所以摆放时传的就是落地位置，尺寸一律按目标高度等比缩放。
+		const FString Path = FString::Printf(TEXT("/Game/Art/Models/%s.%s"), Name, Name);
+		UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *Path);
+		if (!M)
+		{
+			// 不是每个兵种都有四层（史莱姆就没有 trim），缺层是正常情况
+			UE_LOG(LogTemp, Verbose, TEXT("[FSCHAR] layer missing %s"), *Path);
+			Cache.Add(Key, nullptr);
+			return nullptr;
+		}
+		M->AddToRoot();
+		Cache.Add(Key, M);
+
+		const FBox Box = M->GetBoundingBox();
+		UE_LOG(LogTemp, Log, TEXT("[FSCHAR] load %s height=%.0f z0=%.1f"),
+			Name, Box.Max.Z - Box.Min.Z, Box.Min.Z);
+		return M;
+	}
+
+	UStaticMeshComponent* AddModel(
+		AActor* Owner, USceneComponent* Parent, const TCHAR* Name,
+		const FVector& BaseLoc, float TargetHeight, const FLinearColor& Color,
+		bool bGlow, float GlowIntensity, const FRotator& RelRot)
+	{
+		if (!Owner)
+		{
+			return nullptr;
+		}
+		UStaticMesh* M = CharModel(Name);
+		if (!M)
+		{
+			return nullptr;
+		}
+		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(Owner);
+		if (!Comp)
+		{
+			return nullptr;
+		}
+		Comp->SetMobility(EComponentMobility::Movable);
+		Comp->SetStaticMesh(M);
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetGenerateOverlapEvents(false);
+		Comp->SetCastShadow(false);
+		Comp->bReceivesDecals = false;
+		Comp->SetupAttachment(Parent);
+		Comp->RegisterComponent();
+		Comp->SetRelativeLocation(BaseLoc);
+		Comp->SetRelativeRotation(RelRot);
+
+		// 缩放必须按"角色整体高度 100uu"来算，而不是这一件的包围盒：
+		// 四层件各自只占身体的一段（眼睛只有 3uu 高），按包围盒缩放会把眼睛放大 30 倍。
+		const FBox Box = M->GetBoundingBox();
+		const float H = static_cast<float>(Box.Max.Z - Box.Min.Z);
+		const float S = (TargetHeight > 0.f) ? (TargetHeight / 100.f) : 1.f;
+		if (H > 0.5f && (H > 104.f || Box.Min.Z < -2.f))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[FSCHAR] %s 不是归一化网格 z=[%.0f,%.0f]"),
+				Name, Box.Min.Z, Box.Max.Z);
+		}
+		Comp->SetRelativeScale3D(FVector(S));
+
+		Owner->AddInstanceComponent(Comp);
+		if (UMaterialInstanceDynamic* MID = MakeMID(Owner, Color, bGlow, GlowIntensity))
+		{
+			Comp->SetMaterial(0, MID);
+		}
+		return Comp;
+	}
+
 	UMaterialInterface* MatBase()
 	{
 		static UMaterialInterface* Cached = nullptr;

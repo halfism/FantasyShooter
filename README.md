@@ -216,6 +216,50 @@ python Tools\glb2obj.py           # 按白名单转换；未选中的连 OBJ 都
 - `.gitignore` 不能直接写 `ArtSource/Converted/`：Git 不会进入被忽略的目录，
   里面的 `!` 例外永远不生效。得逐项排除（`ArtSource/Converted/*`）再逐项放行。
 
+### 4. Blender 角色建模（`Tools/blender/gen_characters.py`）
+
+角色此前是"圆柱当腿、球当肩、方块当躯干"堆出来的。这批用 Blender 的 bmesh
+程序化建模，一个角色一件网格，取代原来 5~8 个基础体。
+
+| 建模元素 | 说明 |
+| --- | --- |
+| 倒角箱 | `bmesh.ops.bevel` 一遍，低模的主力形状（胸甲、头盔、盾、锤头） |
+| 棱柱 / 锥台 | 手写环 + 桥接（腿、袍、护腕） |
+| 球（可三轴压扁） | 肩甲、头、史莱姆本体 |
+| 管（两点之间） | 肢体，直接给肩/腕两个坐标，中间自动生成锥台 |
+| 薄片 | 披风、刀身、盾面（带锥化 + 错切） |
+
+**每个角色拆成 4 个"角色层"，各导一个 OBJ、各占一个组件**：
+
+| 层 | 玩家 | 敌兵 |
+| --- | --- | --- |
+| `body` | 蓝甲 | `D.Color` |
+| `trim` | 金饰 | `D.Accent` |
+| `dark` | 披风 / 靴 / 枪 | `D.Color × 0.42`（铁件、皮革） |
+| `glow` | 面甲缝 / 能量核 | `D.Accent` 自发光（眼睛、熔缝） |
+
+四层共用同一个原点，所以换模型只换名字；颜色仍然逐件走 MID，
+受伤闪白 / 无敌闪烁那套 `SetShapeColor` 一行都不用改。
+
+统一约定（`FSUtil::AddModel` 依赖这三条）：
+
+- **枢轴在脚底中心**，落地位置直接就是传入的坐标；
+- **总高恒为 100uu**，缩放一律 `目标高度 / 100`（不能按单件包围盒算——
+  眼睛那件只有 3uu 高，按它缩放会放大 30 倍）；
+- **+X 朝前**，与 UE 的 actor 朝向一致，导入不需要翻轴。
+
+```powershell
+& "D:\App\Blender\Blender_5.3\blender.exe" -b --factory-startup `
+  --python Tools\blender\gen_characters.py      # 生成 OBJ + 每角色三视图预览（Cycles CPU）
+# 再用 UnrealEditor-Cmd 跑 Tools\import_models.py（_import_models.bat）
+```
+
+预览图落在 `Saved/blender_chars/<name>.png`（正面 / 四分之三 / 侧面，俯角 32°）。
+调比例时先看预览，导入 UE 之前就能发现"肩甲吃掉头""裙甲像裙撑"这类问题。
+
+`-fsprimbodies` 强制退回原来的基础体拼装，用来做新旧 A/B。
+`-fsmenagerie=0|4|8` 把兵种摆一排拍图鉴（`Tools\_shot_chars.bat` 一次跑完三页）。
+
 ## 构建与运行
 
 ```powershell

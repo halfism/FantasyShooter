@@ -209,6 +209,113 @@ void AFSEnemy::BuildVisual()
 	const FFSEnemyDef& D = FSDefs::Enemy(Kind);
 	const float R = Radius;
 	const float G = -R * 1.5f;          // 胶囊中心到地面的偏移
+
+	// 兵种 → Blender 模型前缀 + 视觉总高（半径倍数）。
+	// 模型本身是"脚底原点、总高 100uu"，这里只决定它在世界里多高。
+	struct FKindArt
+	{
+		const TCHAR* Prefix;
+		float HeightMul;
+	};
+	static const FKindArt Art[(int32)EFSEnemyKind::Count] = {
+		{ TEXT("slime"),    2.00f },
+		{ TEXT("runner"),   2.35f },
+		{ TEXT("grunt"),    3.00f },
+		{ TEXT("brute"),    2.85f },
+		{ TEXT("mage"),     2.85f },
+		{ TEXT("archmage"), 2.70f },
+		{ TEXT("shielder"), 2.70f },
+		{ TEXT("splitter"), 2.25f },
+		{ TEXT("warlord"),  2.55f },
+		{ TEXT("tyrant"),   2.85f },
+	};
+	const FKindArt& A = Art[FMath::Clamp((int32)Kind, 0, (int32)EFSEnemyKind::Count - 1)];
+	const float H = R * A.HeightMul;
+
+	auto AddModelPart = [&](const TCHAR* Suffix, const FLinearColor& Col,
+		bool bGlow, float Glow) -> UStaticMeshComponent*
+	{
+		const FString Name = FString::Printf(TEXT("%s_%s"), A.Prefix, Suffix);
+		UStaticMeshComponent* C = FSUtil::AddModel(this, VisualRoot, *Name,
+			FVector(0.f, 0.f, G), H, Col, bGlow, Glow);
+		if (C)
+		{
+			FFSBodyPart P;
+			P.Comp = C;
+			P.Color = Col;
+			P.bGlow = bGlow;
+			P.Glow = Glow;
+			Parts.Add(P);
+		}
+		return C;
+	};
+
+	auto AddArmorPart = [&](UStaticMeshComponent* C, const FVector& L)
+	{
+		if (!C || !bHasArmor)
+		{
+			return;
+		}
+		ArmorParts.Add(C);
+		ArmorPartLoc.Add(L);
+		ArmorPartScale.Add(C->GetRelativeScale3D());
+	};
+
+	static const bool bPrim = FParse::Param(FCommandLine::Get(), TEXT("fsprimbodies"));
+	UStaticMeshComponent* Body = nullptr;
+	if (!bPrim)
+	{
+		Body = AddModelPart(TEXT("body"), D.Color, false, 0.f);
+	}
+	if (!Body)
+	{
+		// 模型没导入（或强制 A/B）→ 走旧的基础体拼装
+		BuildVisualPrimitive();
+		return;
+	}
+
+	AddModelPart(TEXT("trim"), D.Accent, false, 0.f);
+	AddModelPart(TEXT("dark"), (D.Color * 0.42f), false, 0.f);
+	AddModelPart(TEXT("glow"), D.Accent, true, 1.15f);
+
+	// ---- 甲片：铁卫的塔盾 / 两位君王的胸口熔缝。
+	// 它们必须是独立组件：打穿时要整块飞出去，甲值也是按这些件登记的。
+	if (Kind == EFSEnemyKind::Shielder)
+	{
+		const float SH = H * 0.98f;
+		const FVector L(R * 1.04f, 0.f, G - 1.f);
+		const FLinearColor Steel(0.66f, 0.72f, 0.84f);
+		AddArmorPart(FSUtil::AddModel(this, VisualRoot, TEXT("shield_tower_body"), L, SH, Steel), L);
+		AddArmorPart(FSUtil::AddModel(this, VisualRoot, TEXT("shield_tower_glow"), L, SH, D.Accent, true, 1.05f), L);
+	}
+	else if (Kind == EFSEnemyKind::Warlord || Kind == EFSEnemyKind::Tyrant)
+	{
+		const FLinearColor Molten = D.Accent;
+		// 正面的横贯甲缘 + 三条竖纹：打穿时一起崩掉，胸口会明显暗下来
+		const float Fx = (Kind == EFSEnemyKind::Warlord) ? 0.62f : 0.46f;
+		const float Vy = (Kind == EFSEnemyKind::Warlord) ? 0.30f : 0.28f;
+		const FVector HLoc(R * Fx, 0.f, G + R * 1.50f);
+		const FVector HScale(0.09f, 1.06f, 0.13f);
+		AddPart(TEXT("Cube"), HLoc, HScale, Molten, true, 0.95f);
+		AddArmorPart(Parts.Num() ? Parts.Last().Comp : nullptr, HLoc);
+		for (int32 i = -1; i <= 1; ++i)
+		{
+			const FVector VLoc(R * Fx, i * R * Vy, G + R * 1.12f);
+			const FVector VScale(0.06f, 0.09f, 0.88f);
+			AddPart(TEXT("Cube"), VLoc, VScale, Molten, true, 0.90f);
+			AddArmorPart(Parts.Num() ? Parts.Last().Comp : nullptr, VLoc);
+		}
+		// 脚下熔岩圈：一亮就抢重心，压暗压小
+		AddPart(TEXT("Cylinder"), FVector(0.f, 0.f, G + R * 0.04f),
+			FVector(1.45f, 1.45f, 0.03f), Molten, true, 0.40f);
+	}
+}
+
+void AFSEnemy::BuildVisualPrimitive()
+{
+	const FFSEnemyDef& D = FSDefs::Enemy(Kind);
+	const float R = Radius;
+	const float G = -R * 1.5f;          // 胶囊中心到地面的偏移
 	const float S = R * 2.f / 100.f;    // 球体/立方体基准缩放
 
 	// 登记刚加进来的那一件是"甲片"：崩落时要按各自原始位置/缩放往外飞
