@@ -257,6 +257,14 @@ python Tools\glb2obj.py           # 按白名单转换；未选中的连 OBJ 都
 预览图落在 `Saved/blender_chars/<name>.png`（正面 / 四分之三 / 侧面，俯角 32°）。
 调比例时先看预览，导入 UE 之前就能发现"肩甲吃掉头""裙甲像裙撑"这类问题。
 
+```powershell
+& "D:\App\Blender\Blender_5.3\blender.exe" -b --factory-startup `
+  --python Tools\blender\render_lineup.py       # 11 个角色按真实比例排一列，出彩色花名册
+```
+
+花名册（`Saved/blender_chars/_lineup.png`）是唯一能横向比较体型的地方：
+史莱姆比刀兵矮一截、君王比玩家高一半，这些关系在单人预览里看不出来。
+
 `-fsprimbodies` 强制退回原来的基础体拼装，用来做新旧 A/B。
 `-fsmenagerie=0|4|8` 把兵种摆一排拍图鉴（`Tools\_shot_chars.bat` 一次跑完三页）。
 
