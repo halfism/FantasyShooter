@@ -276,6 +276,9 @@ void AFSEnemy::BuildVisual()
 
 	AddModelPart(TEXT("trim"), D.Accent, false, 0.f);
 	AddModelPart(TEXT("dark"), (D.Color * 0.42f), false, 0.f);
+	// 中性金属：往兵种主色偏一点，否则熔铁君王会顶着一身亮银
+	AddModelPart(TEXT("steel"), FMath::Lerp(D.Color, FLinearColor(0.66f, 0.69f, 0.75f), 0.62f), false, 0.f);
+	AddModelPart(TEXT("skin"), FLinearColor(0.92f, 0.86f, 0.78f), false, 0.f);
 	AddModelPart(TEXT("glow"), D.Accent, true, 1.15f);
 
 	// ---- 甲片：铁卫的塔盾 / 两位君王的胸口熔缝。

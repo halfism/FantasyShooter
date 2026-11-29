@@ -38,7 +38,7 @@ TRIM = {
 }
 ORDER = ["slime", "runner", "grunt", "splitter", "brute", "mage",
          "shielder", "knight", "archmage", "warlord", "tyrant"]
-ROLES = ("body", "trim", "dark", "glow")
+ROLES = ("body", "trim", "dark", "steel", "skin", "glow")
 
 
 def mat_for(name, role):
@@ -54,6 +54,10 @@ def mat_for(name, role):
         base = TRIM.get(name, (0.9, 0.7, 0.3))
     elif role == "dark":
         base = tuple(c * 0.30 for c in base)
+    elif role == "steel":
+        base = tuple(0.55 * c + 0.28 for c in base)
+    elif role == "skin":
+        base = (0.90, 0.84, 0.76)
     elif role == "glow":
         base = tuple(min(1.0, c * 1.15 + 0.12) for c in TRIM.get(name, (1, 0.9, 0.5)))
     bsdf.inputs["Base Color"].default_value = (base[0], base[1], base[2], 1)

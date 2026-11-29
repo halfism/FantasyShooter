@@ -201,6 +201,8 @@ void AFSPlayerChar::BuildBody()
 	AddModelPart(TEXT("knight_body"), FLinearColor(0.22f, 0.68f, 0.98f));
 	AddModelPart(TEXT("knight_trim"), FSPal::Gold);
 	AddModelPart(TEXT("knight_dark"), FLinearColor(0.09f, 0.24f, 0.48f));
+	AddModelPart(TEXT("knight_steel"), FLinearColor(0.42f, 0.47f, 0.55f));
+	AddModelPart(TEXT("knight_skin"), FSPal::Skin);
 	AddModelPart(TEXT("knight_glow"), FLinearColor(0.66f, 0.95f, 1.00f), true, 1.6f);
 
 	// 主动技的地面光环：平时全隐藏，施放时才亮出来
